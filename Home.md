@@ -49,4 +49,7 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 
 ![Diagrama de arquitectura del sistema IoT](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_de_Bloques_Challenge2_IoT.png?raw=true)
 
+## 1.3 Desarrollo Teórico Modular
 
+
+# 2. Resultados y Análisis
