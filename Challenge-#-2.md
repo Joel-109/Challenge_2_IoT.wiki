@@ -338,6 +338,7 @@ Config: Almacena parámetros de configuración como umbrales de temperatura y ga
 También incluye variables estáticas globales (CONFIG, VALUE_HISTORY, CURRENT_VALUE) protegidas por mutex para acceso concurrente seguro.
 
 ´´´
+
 --- src/app.rs ---
 
 use core::{array, usize};
