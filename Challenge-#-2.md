@@ -337,7 +337,7 @@ ValueHistoryArray: Representa un arreglo fijo de SensorValues para el historial,
 Config: Almacena parámetros de configuración como umbrales de temperatura y gas, estado de alarmas y el intervalo de recolección de datos.
 También incluye variables estáticas globales (CONFIG, VALUE_HISTORY, CURRENT_VALUE) protegidas por mutex para acceso concurrente seguro.
 
-
+´´´
 --- src/app.rs ---
 
 use core::{array, usize};
@@ -533,6 +533,7 @@ pub static CURRENT_VALUE: Mutex<CriticalSectionRawMutex, SensorValues> = Mutex::
     gas: 0,
     flame: false,
 });
+
 ´´´
 Este archivo es el punto de entrada del programa, diseñado para sistemas embebidos sin std. Utiliza la biblioteca embassy para:
 
