@@ -1143,6 +1143,8 @@ impl<const N: usize> Queue<N> {
         last_temp
     }
 }
+```
+```rust
 --- src/temp_sensor.rs ---
 use anyhow::Result;
 use embassy_time::{Delay, Duration, Timer};
@@ -1238,6 +1240,8 @@ impl<'a> TemperatureSensor<'a> {
         Ok(val)
     }
 }
+```
+```rust
 --- src/utils.rs ---
 pub trait FloatRepresentation {
     fn float_to_parts(self, decimals: u8) -> (u16, u16);
@@ -1538,3 +1542,8 @@ async fn wait_for_connection(stack: Stack<'_>) {
 }
 
 ```
+
+6. Video
+
+A continuación se muestra el video del funcionamiento:
+https://youtu.be/D8nHsM-IFxg
