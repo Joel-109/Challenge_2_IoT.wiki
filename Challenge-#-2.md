@@ -130,7 +130,7 @@ A continuación, se detallan los principales hallazgos de las pruebas experiment
 1. Rendimiento de los Sensores
 
 - Sensor de Temperatura (DS18B20):  
-  El sensor mostró una precisión de ±0.5°C en un rango de -10°C a +85°C, según su datasheet (https://www.analog.com/en/products/ds18b20.html). Detectó incrementos de temperatura de 5°C en pocos segundos, lo que lo hace ideal para identificar riesgos de incendio de manera temprana.
+  El sensor mostró una precisión de ±0.5°C en un rango de -10°C a +85°C, según su datasheet [3]. Detectó incrementos de temperatura de 5°C en pocos segundos, lo que lo hace ideal para identificar riesgos de incendio de manera temprana.
 
 - Sensor de Gas (MQ-2):  
   Se estableció un umbral de 600 unidades (ajustado desde 1500 tras pruebas iniciales) para detectar gases inflamables y humo, optimizando su sensibilidad.
@@ -170,7 +170,7 @@ Nuestro enfoque de detección adaptable de temperatura, implementado mediante un
 
 3. Seguridad Gracias a Rust y Embassy
 
-El uso de Rust junto con las herramientas de sincronización de Embassy, como mutexes y signals, garantizó un alto nivel de seguridad en el sistema. Por ejemplo:
+El uso de Rust junto con las herramientas de sincronización de Embassy, como mutexes y signals, garantizó un alto nivel de seguridad en el sistema. Por ejemplo[4]:
 
 - Mutex<CriticalSectionRawMutex, Config>:  
   Protege el acceso concurrente a la configuración del sistema (almacenada en CONFIG), evitando condiciones de carrera cuando múltiples tareas intentan leer o modificar umbrales simultáneamente.
@@ -212,4 +212,5 @@ En lo referente a los retos que se tuvieron que enfrentar a lo largo del laborat
 Disponible en: https://www.researchgate.net/publication/330597436_Acquisition_and_Calibration_Interface_for_Gas_Sensors
 
 [3] DS18B20 Datasheet (https://www.analog.com/en/products/ds18b20.html)
+
 [4] Async Rust vs RTOS Showdown (https://tweedegolf.nl/en/blog/65/async-rust-vs-rtos-showdown)
