@@ -64,7 +64,7 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 
 ## 1.3 Desarrollo Teórico Modular
 
-
+![Diagrama UML](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_UML.jpeg?raw=true)
 # 2. Resultados y Análisis
 
 
