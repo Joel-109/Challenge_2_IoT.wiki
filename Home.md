@@ -36,6 +36,11 @@ de un servidor web resulta efectivo para la visualización de variables en tiemp
 
 ## 1.1 Restricciones de Diseño 
 
+### Establecimiento de Umbrales para la Detección de Gases
+
+El sensor MQ-2 es ampliamente utilizado en sistemas de detección de incendios y monitoreo ambiental debido a su sensibilidad a gases inflamables y humo. En diversos proyectos de detección de incendios forestales basados en IoT, se han utilizado umbrales de referencia cercanos a **400 unidades en la lectura analógica**, como punto de partida para la detección de gases. 
+
+Sin embargo, es fundamental destacar que este valor debe **ajustarse durante la fase de testeo en el ambiente específico** donde se instalará el sensor, ya que **factores ambientales como la temperatura, la humedad y la concentración base de gases** afectan su comportamiento. Por esta razón, se recomienda realizar una **calibración en campo** para determinar un umbral preciso y confiable, reduciendo así los falsos positivos y asegurando una respuesta adecuada del sistema (Silva et al., 2019).
 ## 1.2. Arquitectura Propuesta
 
 En lo que concierne a la arquitectura planteada, a continuación se exponen los distintos módulos que generalizan la propuesta:
