@@ -68,7 +68,8 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 
 # 2. Configuración Experimental, Resultados y Análisis
 
-![Circuito](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_UML.jpeg?raw=true)
+
+![Circuito](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Circuito.jpeg?raw=true)
 
 
 [1] Secretaría de Planeación, "ERB Incendios Forestales," Alcaldía de Chía, Cundinamarca, Colombia, 2022. [Online]. Available: https://pot.chia-cundinamarca.gov.co/documentos2022/ERB%20Incendios%20forestales_PUB.pdf. [Accessed: 15-Feb-2025].
