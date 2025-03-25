@@ -18,19 +18,19 @@ de un servidor web resulta efectivo para la visualización de variables en tiemp
 
 # Estructura de la Documentación
 
-| **Sección**                       | **Subsección**                              |
-|------------------------------------|--------------------------------------------|
-| 1. [Solución Propuesta](#solución-propuesta)   | 1.1. [Restricciones de Diseño](#restricciones-de-diseño) |
-|                                    | 1.2. [Arquitectura Propuesta](#arquitectura-propuesta)   |
-|                                    | 1.3. [Desarrollo Teórico Modular](#desarrollo-teórico-modular) |
-| 2. [Configuración Experimental], Resultados y Análisis](#configuración-experimental,-resultados-y-analisis) | 2.1. [Configuración Experimental](#configuracion-experimental)     | 2.2 [Resultados y Análisis](#resultados-y-analisis)|
-|                                    | 2.2. [Autoevaluación del Protocolo de Pruebas](#autoevaluación-del-protocolo-de-pruebas) |
-| 3. [Conclusiones y Retos](#conclusiones-y-retos)   | 3.1. [Conclusiones](#conclusiones)           |
-|                                    | 3.2. [Retos](#retos)                         |
-| 4. [Referencias](#referencias)     |                                            |
-| 5. [Anexos](#anexos)               |                                            |
-| 6. [Video](#video)                 |                                            |
-
+| **Sección**                          | **Subsección**                                      |
+|--------------------------------------|----------------------------------------------------|
+| 1. [Solución Propuesta](#solución-propuesta) | 1.1. [Restricciones de Diseño](#restricciones-de-diseño) |
+|                                      | 1.2. [Arquitectura Propuesta](#arquitectura-propuesta)   |
+|                                      | 1.3. [Desarrollo Teórico Modular](#desarrollo-teórico-modular) |
+| 2. [Configuración Experimental, Resultados y Análisis](#configuración-experimental-resultados-y-análisis) | 2.1. [Configuración Experimental](#configuración-experimental) |
+|                                      | 2.2. [Resultados y Análisis](#resultados-y-análisis) |
+|                                      | 2.3. [Autoevaluación del Protocolo de Pruebas](#autoevaluación-del-protocolo-de-pruebas) |
+| 3. [Conclusiones y Retos](#conclusiones-y-retos) | 3.1. [Conclusiones](#conclusiones) |
+|                                      | 3.2. [Retos](#retos) |
+| 4. [Referencias](#referencias)       | |
+| 5. [Anexos](#anexos)                 | |
+| 6. [Video](#video)                   | |
 
 # 1. Solución Propuesta
 
@@ -65,10 +65,10 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 ## 1.3 Desarrollo Teórico Modular
 
 ![Diagrama UML](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_UML.jpeg?raw=true)
-# 2. Resultados y Análisis
 
+# 2. Configuración Experimental, Resultados y Análisis
 
-
+![Circuito](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_UML.jpeg?raw=true)
 
 
 [1] Secretaría de Planeación, "ERB Incendios Forestales," Alcaldía de Chía, Cundinamarca, Colombia, 2022. [Online]. Available: https://pot.chia-cundinamarca.gov.co/documentos2022/ERB%20Incendios%20forestales_PUB.pdf. [Accessed: 15-Feb-2025].
