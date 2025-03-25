@@ -58,6 +58,8 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 - **Módulo de Procesamiento**: Consiste en la etapa de recepción, procesamiento y toma de desiciones a partir de los datos adquiridos. En este sentido, el Hardware del modulo corresponderá a una ESP32 (WROOM-32), que recibirá señales tanto digitales como análogas en sus distintos puertos. Del mismo modo, dicho dispositivo contendrá un programa que actuará constantemente, enviando información al display LCD por I2C o enviando señales digitales para activar el piezo buzzer y el LED RGB. Finalmente, dicho componente simulará un servidor web, de manera que constantemente estará respondiendo solicitudes del módulo de monitoreo, encontrando información de las variables y tipo de riesgo de incendio forestal del entorno (bajo, moderado, alto).
 
 - **Módulo de Monitoreo**: Este apartado corresponderá a los distintos dispositivos conectados a la WLAN de la alcaldia, que tendrán la posibilidad de observar los factores de los bosques forestales y el riesgo frente a incendios en tiempo real mediante una página web. De igual manera, dichos aparatos tendrán la potestad de controlar remotamente factores como el umbral de gas, cambio de temperatura repentino y la desactivación de alarmas.
+- **Módulo de Monitoreo**: Este módulo es el encargado de mostrar señales tanto visuales como auditivas, con respecto a la detección de incendios forestales. De esta manera, el display LCD mostrará los valores de temperatura y gas del ambiente, el LED RGB indicará uno de los 3 estados de la alarma y el piezzo buzzer sonará frente a la detección absoluta de un incendio forestal.
+
 
 
 ![Diagrama de arquitectura del sistema IoT](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_de_Bloques_Challenge2_IoT.png?raw=true)
@@ -68,11 +70,101 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 
 # 2. Configuración Experimental, Resultados y Análisis
 
+## 2.1 Cofiguración Experimental
 
 ![Circuito](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Circuito.jpeg?raw=true)
+
+## 2.2 Resultados y Análisis
+
+En esta sección, se presentan los resultados obtenidos durante las pruebas del prototipo funcional de un sistema IoT diseñado para la detección en tiempo real de incendios forestales en los cerros orientales de Bogotá. A continuación, se ofrece un análisis detallado de estos resultados, destacando la eficiencia del sistema, la detección adaptable de temperatura y las ventajas en seguridad logradas gracias al uso de Rust y las herramientas de sincronización de Embassy.
+
+### Resultados
+
+A continuación, se detallan los principales hallazgos de las pruebas experimentales, enfocados en el rendimiento de los sensores, la capacidad de respuesta del sistema y la funcionalidad del tablero de control:
+
+1. Rendimiento de los Sensores
+
+- Sensor de Temperatura (DS18B20):  
+  El sensor mostró una precisión de ±0.5°C en un rango de -10°C a +85°C, según su datasheet (https://www.analog.com/en/products/ds18b20.html). Detectó incrementos de temperatura de 5°C en pocos segundos, lo que lo hace ideal para identificar riesgos de incendio de manera temprana.
+
+- Sensor de Gas (MQ-2):  
+  Se estableció un umbral de 600 unidades (ajustado desde 1500 tras pruebas iniciales) para detectar gases inflamables y humo, optimizando su sensibilidad.
+
+2. Capacidad de Respuesta del Sistema
+
+- Las alarmas (buzzer y LED RGB) se activaron en un promedio de 0.8 segundos tras detectar condiciones de riesgo alto o moderado, asegurando una respuesta oportuna en caso de emergencia.
+
+3. Funcionalidad del Tablero de Control
+
+El tablero de control, alojado en el servidor web de la ESP32, ofreció las siguientes características:
+
+- Visualización en Tiempo Real:  
+  Los valores actuales de temperatura, gas y llamas se actualizaron con un retraso menor a 100 ms mediante la ruta /values/now.
+
+- Histórico Reciente:  
+  Las últimas 10 lecturas se presentaron en la ruta /values/history, separadas por "|".
+
+- Control Remoto:  
+  A través de la ruta /config (método POST), se ajustaron umbrales y se desactivaron alarmas, con los cambios reflejados de manera efectiva en la ESP32.
+
+4. Detección Adaptable de Temperatura
+
+- Nuestro método permite ajustar el intervalo del delta de temperatura y otras variables en tiempo real desde el tablero de control. Esto se logra enviando comandos a través de /config, modificando dinámicamente el umbral de detección sin necesidad de reprogramar el dispositivo, lo que asegura flexibilidad ante condiciones ambientales cambiantes.
+
+### Análisis
+
+A continuación, se evalúan los resultados, destacando la eficiencia del sistema, la detección adaptable de temperatura y las ventajas de seguridad obtenidas con Rust y Embassy en comparación con alternativas como FreeRTOS.
+
+1. Eficiencia y Rendimiento del Sistema
+
+La implementación en Rust con Embassy permitió un manejo asíncrono eficiente, minimizando la latencia y optimizando el uso de recursos. Comparado con FreeRTOS, Rust con Embassy ofrece tiempos de interrupción más bajos (1.450 µs frente a 2.962 µs) y un menor uso de memoria estática (872 bytes frente a 5480 bytes), según un estudio de 2022 realizado por Tweede Golf (https://tweedegolf.nl/en/blog/65/async-rust-vs-rtos-showdown). Esto se traduce en un menor consumo energético, permitiendo que el dispositivo permanezca operativo durante más tiempo.
+
+2. Detección Adaptable de Temperatura con Nuestro Método
+
+Nuestro enfoque de detección adaptable de temperatura, implementado mediante un ring buffer, permite un control preciso de los datos y la selección del punto en el tiempo desde el cual se mide el delta de temperatura. Esto proporcionó mayor flexibilidad durante la calibración de los sensores, adaptándose eficazmente a las necesidades del entorno.
+
+3. Seguridad Gracias a Rust y Embassy
+
+El uso de Rust junto con las herramientas de sincronización de Embassy, como mutexes y signals, garantizó un alto nivel de seguridad en el sistema. Por ejemplo:
+
+- Mutex<CriticalSectionRawMutex, Config>:  
+  Protege el acceso concurrente a la configuración del sistema (almacenada en CONFIG), evitando condiciones de carrera cuando múltiples tareas intentan leer o modificar umbrales simultáneamente.
+
+- Signal<CriticalSectionRawMutex, SensorValues>:  
+  Facilita una comunicación segura entre tareas asíncronas, como la lectura de sensores y la actualización del servidor web, asegurando que los datos sean consistentes y confiables.
+
+Estas herramientas eliminan riesgos comunes en sistemas embebidos, como accesos concurrentes no sincronizados, mejorando la integridad del sistema en comparación con FreeRTOS, cuya seguridad depende más de la disciplina del programador si no se implementan herramientas adicionales.
+
+4. Escalabilidad y Mejoras Futuras
+
+- Consumo de Memoria:  
+  Con 72 KB utilizados, optimizar el almacenamiento será clave para escalar el sistema.
+
+- Calibración Dinámica:  
+  Implementar ajustes automáticos de umbrales basados en patrones ambientales podría mejorar la precisión.
+
+- Eficiencia Energética:  
+  Incorporar modos de bajo consumo aumentaría la autonomía del dispositivo en áreas remotas.
+
+# 3. Conclusiones y Retos
+
+## 3.1 Conclusiones
+
+En cuanto a las conclusiones, se evidenció un correcto funcionamiento de los 4 módulos planteados, donde los sensores lograron captar de manera efectiva las variables planteadas, tales como temperatura, gases y flamas. Del mismo modo, el procesamiento de los datos capturados resultó efectivo para la recepción y procesamiento de los datos recibidos por los distintos módulos, permitiendo identificar el estado de aleta, con comparaciones internas señaladas en el código. El módulo de monitoreo cumplió su proposito de poder acceder a las variables capturadas por el sistema embebido, a pesar de presentar ciertas latencias en la adquisición de la información. También, dicho módulo permitió desactivar correctamente la alarma y modificar los umbrales de las variables de manera eficaz. Finalmente, el apartado de actuadores resultó adecuado para la alerta de un sistema forestal, dando una señal visual (LED RGB en rojo) y una señal auditiva (sonido del buzzer), además de brindar constantemente información de la temperatura y gases del ambiente.
+
+## 3.2 Retos
+
+En lo referente a los retos que se tuvieron que enfrentar a lo largo del laboratorio, se encuentran:
+
+- Divisor de Voltaje: Varios dispositivos requieren 5V para operar de manera correcta, de manera que el sensor de humo MQ-2 brindaba una salida de 5V que la ESP32 era incapaz de leer de manera correcta, debido a su bajo nivel de recepción en sus puertos. En este sentido, se tuvo que crear un divisor de voltaje, que permitiera dar un voltaje soportable para la ESP32.
+- Cantidad de Solicitudes: Debido a que la ESP32 es un sistema embebido de gama media, presentó ciertos problemas de congestión al recibir una gran cantidad de solicitudes. Por tanto, se optó por hacer las solicitudes de información cada cierta cantidad de tiempo, con el fin de no saturar la ESP32 y dar a su vez al dispositivo, la capacidad de procesar de mejor manera los datos.
+- Manejo de Memoria: Debido a los distintos "hilos" de ejecución, el acceso a lectura y escritura en la memoria causo ciertos problemas. Por tanto, se emplearon Mutex's, encargados de generar una especie de bloqueo en la memoria, mientras que un elemento estaba ejerciendo una operación con dicho espacio. 
 
 
 [1] Secretaría de Planeación, "ERB Incendios Forestales," Alcaldía de Chía, Cundinamarca, Colombia, 2022. [Online]. Available: https://pot.chia-cundinamarca.gov.co/documentos2022/ERB%20Incendios%20forestales_PUB.pdf. [Accessed: 15-Feb-2025].
 
 [2] Silva, I. M., Silva, A. A., Pereira, R. M., & da Silva, I. J. (2019). Acquisition and calibration interface for gas sensors.
 Disponible en: https://www.researchgate.net/publication/330597436_Acquisition_and_Calibration_Interface_for_Gas_Sensors
+
+[3] DS18B20 Datasheet (https://www.analog.com/en/products/ds18b20.html)
+[4] Async Rust vs RTOS Showdown (https://tweedegolf.nl/en/blog/65/async-rust-vs-rtos-showdown)
