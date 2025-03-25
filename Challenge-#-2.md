@@ -337,7 +337,7 @@ ValueHistoryArray: Representa un arreglo fijo de SensorValues para el historial,
 Config: Almacena parámetros de configuración como umbrales de temperatura y gas, estado de alarmas y el intervalo de recolección de datos.
 También incluye variables estáticas globales (CONFIG, VALUE_HISTORY, CURRENT_VALUE) protegidas por mutex para acceso concurrente seguro.
 
-´´´ŕust
+
 --- src/app.rs ---
 
 use core::{array, usize};
