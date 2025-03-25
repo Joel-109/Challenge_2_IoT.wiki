@@ -23,7 +23,7 @@ de un servidor web resulta efectivo para la visualización de variables en tiemp
 | 1. [Solución Propuesta](#solución-propuesta)   | 1.1. [Restricciones de Diseño](#restricciones-de-diseño) |
 |                                    | 1.2. [Arquitectura Propuesta](#arquitectura-propuesta)   |
 |                                    | 1.3. [Desarrollo Teórico Modular](#desarrollo-teórico-modular) |
-| 2. [Configuración Experimental](#configuración-experimental) | 2.1. [Resultados y Análisis](#resultados-y-análisis)     |
+| 2. [Configuración Experimental], Resultados y Análisis](#configuración-experimental,-resultados-y-analisis) | 2.1. [Configuración Experimental](#configuracion-experimental)     | 2.2 [Resultados y Análisis](#resultados-y-analisis)|
 |                                    | 2.2. [Autoevaluación del Protocolo de Pruebas](#autoevaluación-del-protocolo-de-pruebas) |
 | 3. [Conclusiones y Retos](#conclusiones-y-retos)   | 3.1. [Conclusiones](#conclusiones)           |
 |                                    | 3.2. [Retos](#retos)                         |
