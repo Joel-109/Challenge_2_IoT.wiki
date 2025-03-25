@@ -306,6 +306,8 @@ Estas herramientas eliminan riesgos comunes en sistemas embebidos, como accesos 
 
 En cuanto a las conclusiones, se evidenció un correcto funcionamiento de los 4 módulos planteados, donde los sensores lograron captar de manera efectiva las variables planteadas, tales como temperatura, gases y flamas. Del mismo modo, el procesamiento de los datos capturados resultó efectivo para la recepción y procesamiento de los datos recibidos por los distintos módulos, permitiendo identificar el estado de aleta, con comparaciones internas señaladas en el código. El módulo de monitoreo cumplió su proposito de poder acceder a las variables capturadas por el sistema embebido, a pesar de presentar ciertas latencias en la adquisición de la información. También, dicho módulo permitió desactivar correctamente la alarma y modificar los umbrales de las variables de manera eficaz. Finalmente, el apartado de actuadores resultó adecuado para la alerta de un sistema forestal, dando una señal visual (LED RGB en rojo) y una señal auditiva (sonido del buzzer), además de brindar constantemente información de la temperatura y gases del ambiente.
 
+Del mismo modo, el lenguaje escogido permitió incluir aspectos de segur
+
 ## 3.2 Retos
 
 En lo referente a los retos que se tuvieron que enfrentar a lo largo del laboratorio, se encuentran:
@@ -522,6 +524,8 @@ pub static CURRENT_VALUE: Mutex<CriticalSectionRawMutex, SensorValues> = Mutex::
     gas: 0,
     flame: false,
 });
+```
+```rust
 --- src/bin/main.rs ---
 #![no_std]
 #![no_main]
@@ -599,6 +603,8 @@ async fn main(spawner: Spawner) {
     //    peripherals.GPIO27
     //));
 }
+```
+```rustc
 --- src/cors_layer.rs ---
 use anyhow::Ok;
 use picoserve::{
@@ -685,6 +691,8 @@ impl<State, PathParameters> picoserve::routing::Layer<State, PathParameters> for
         .await
     }
 }
+```
+```rust
 --- src/gas_sensor.rs ---
 use embassy_time::Timer;
 use esp_hal::{
@@ -730,6 +738,8 @@ impl<'a> GasSensor<'_> {
         value
     }
 }
+```
+```rust
 --- src/lcd_display.rs ---
 use embassy_time::Delay;
 use esp_hal::{
@@ -832,6 +842,8 @@ impl<'a> Display<'_> {
         self.display.write_str(&gas_string, &mut Delay).unwrap();
     }
 }
+```
+```rust
 --- src/lib.rs ---
 #![no_std]
 #![feature(impl_trait_in_assoc_type)]
@@ -1241,6 +1253,8 @@ impl FloatRepresentation for f64 {
         (num_part, dec_part)
     }
 }
+```
+```rust
 --- src/web.rs ---
 use embassy_net::Stack;
 use embassy_time::Duration;
@@ -1420,6 +1434,8 @@ impl SensorValuesInfo {
         sensor_info_string
     }
 }
+```
+```rust
 --- src/wifi.rs ---
 use embassy_executor::Spawner;
 use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
