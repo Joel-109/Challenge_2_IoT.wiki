@@ -328,7 +328,7 @@ Disponible en: https://www.researchgate.net/publication/330597436_Acquisition_an
 
 
 # 5. Anexos
-´´ŕust
+´´´ŕust
 --- src/app.rs ---
 Este archivo define las estructuras y funciones principales de la aplicación. Contiene la lógica para gestionar el estado de la aplicación, los valores de los sensores y la configuración del sistema. Aquí se definen estructuras clave como:
 
