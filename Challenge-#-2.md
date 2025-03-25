@@ -337,7 +337,7 @@ ValueHistoryArray: Representa un arreglo fijo de SensorValues para el historial,
 Config: Almacena parámetros de configuración como umbrales de temperatura y gas, estado de alarmas y el intervalo de recolección de datos.
 También incluye variables estáticas globales (CONFIG, VALUE_HISTORY, CURRENT_VALUE) protegidas por mutex para acceso concurrente seguro.
 
-´´´rust
+```rust
 
 --- src/app.rs ---
 
@@ -535,7 +535,7 @@ pub static CURRENT_VALUE: Mutex<CriticalSectionRawMutex, SensorValues> = Mutex::
     flame: false,
 });
 
-´´´
+```
 Este archivo es el punto de entrada del programa, diseñado para sistemas embebidos sin std. Utiliza la biblioteca embassy para:
 
 Configurar el hardware (reloj, temporizadores, generador de números aleatorios, etc.) mediante esp_hal.
@@ -544,7 +544,7 @@ Configurar la red Wi-Fi utilizando esp_wifi.
 Lanzar tareas asíncronas para el servidor web (web_task) y pruebas (test_load), con tareas de sensores, pantalla y alarmas
 Gestionar la memoria dinámica con un allocator personalizado (esp_alloc).
 El programa se ejecuta en un bucle infinito tras iniciar el servidor web y las tareas.
-´´´rust
+```rust
 --- src/bin/main.rs ---
 
 
@@ -624,14 +624,14 @@ async fn main(spawner: Spawner) {
         peripherals.GPIO27
     ));
 }
-´´´
+```
 Implementa una capa de middleware para manejar solicitudes CORS (Cross-Origin Resource Sharing). Esto permite que la interfaz web acceda al servidor desde un dominio diferente, algo esencial en aplicaciones embebidas con interfaz web. Define:
 
 CorsResponseWriter: Añade cabeceras CORS a las respuestas HTTP, como Access-Control-Allow-Origin: *.
 CorsLayer: Integra esta funcionalidad en el enrutador del servidor (picoserve), aplicándola a todas las rutas.
 Es crucial para la interoperabilidad entre el frontend y el backend, y tambien para el testeo de el backend, con otro servidor frontend.
 
-´´´rust
+```rust
 --- src/cors_layer.rs ---
 
 use anyhow::Ok;
@@ -719,8 +719,8 @@ impl<State, PathParameters> picoserve::routing::Layer<State, PathParameters> for
         .await
     }
 }
-´´´
-´´´rust
+```
+```rust
 Define la estructura GasSensor para interactuar con un sensor de gas conectado al microcontrolador vía un pin analógico (GPIO34) y un ADC (Conversor Analógico-Digital). Incluye:
 
 Método new: Inicializa el sensor con una configuración de atenuación de 11 dB.
@@ -771,14 +771,14 @@ impl<'a> GasSensor<'_> {
         value
     }
 }
-´´´
+```
 Contiene la implementación para controlar una pantalla LCD mediante una interfaz I2C. Define la estructura Display que:
 
 Usa la biblioteca hd44780_driver para comunicarse con pantallas tipo HD44780 (16x2).
 Método new: Inicializa la pantalla con un bus I2C, pines SCL/SDA y una dirección I2C (e.g., 0x27), configurándola para mostrar "Temperature" al inicio.
 Métodos display_temperature y display_gas: Muestran la temperatura (con una decimal) y el valor de gas en líneas separadas, formateando los datos con FloatRepresentation.
 Incluye documentación detallada para su uso.
-´´´rust
+```rust
 --- src/lcd_display.rs ---
 
 use embassy_time::Delay;
@@ -882,13 +882,13 @@ impl<'a> Display<'_> {
         self.display.write_str(&gas_string, &mut Delay).unwrap();
     }
 }
-´´´
+```
 Actúa como el archivo principal de la biblioteca del proyecto. No contiene lógica directa, pero:
 
 Exporta módulos públicos: app, cors_layer, gas_sensor, lcd_display, peripheral_tasks, temp_sensor, utils, web, wifi.
 Define la macro mk_static!: Crea variables estáticas de manera segura usando static_cell, útil para sistemas embebidos sin std y para tener lifetimes staticos.
 Es el punto de entrada para importar funcionalidades al resto del proyecto.
-´´´rust
+```rust
 --- src/lib.rs ---
 
 
@@ -914,7 +914,7 @@ macro_rules! mk_static {
         x
     }};
 }
-´´´
+```
 Define tareas asíncronas para gestionar los periféricos del sistema:
 
 test_load: Simula valores de sensores (temperatura, gas, llama) para pruebas, actualizando señales (SENSOR_VALS_SIGNAL, RISK_SIGNAL) y el historial.
@@ -923,7 +923,7 @@ display_task: Actualiza la pantalla LCD con valores de temperatura y gas, calcul
 alarms_task: Controla LEDs (rojo, verde, azul) y un zumbador según el nivel de riesgo recibido por RISK_SIGNAL.
 get_risk: Calcula el nivel de riesgo basado en umbrales y cambios de temperatura.
 Incluye una cola (Queue) implementada a travez de un ring buffer para rastrear valores previos de temperatura, y calcular el riesgo en base a estos.
-´´´rust
+```rust
 --- src/peripheral_tasks.rs ---
 
 use core::{array, default};
@@ -1201,13 +1201,13 @@ impl<const N: usize> Queue<N> {
         last_temp
     }
 }
-´´´
+```
 Implementa la estructura TemperatureSensor para interactuar con un sensor DS18B20 a través de un bus one-wire. Ofrece:
 
 Método new: Inicializa el sensor leyendo su código ROM, reintentando si falla.
 Método read_temperature: Lee la temperatura de forma asíncrona, devolviendo un Result<f64>.
 Usa onecable para la comunicación one-wire y maneja errores con reintentos.
-´´´rust
+```rust
 --- src/temp_sensor.rs ---
 use anyhow::Result;
 use embassy_time::{Delay, Duration, Timer};
@@ -1303,13 +1303,14 @@ impl<'a> TemperatureSensor<'a> {
         Ok(val)
     }
 }
-´´´
-´´´rust
+```
+```rust
 Contiene utilidades generales, incluyendo el trait FloatRepresentation:
 
 Método float_to_parts: Convierte un número flotante (f64) en partes entera y decimal, útil para formatear salidas como la temperatura en la pantalla LCD.
 Es una herramienta auxiliar para otros módulos.
-
+```
+```rust
 --- src/utils.rs ---
 
 pub trait FloatRepresentation {
@@ -1326,6 +1327,8 @@ impl FloatRepresentation for f64 {
         (num_part, dec_part)
     }
 }
+```
+```rust
 --- src/web.rs ---
 Define la lógica del servidor web embebido con picoserve. Incluye:
 
@@ -1518,8 +1521,7 @@ impl SensorValuesInfo {
         sensor_info_string
     }
 }
-´´´
-´´´rust
+```
 Maneja la conexión Wi-Fi del sistema:
 
 Tarea connection_task: Establece y mantiene la conexión a una red Wi-Fi con SSID y contraseña definidos.
@@ -1527,6 +1529,7 @@ Tarea net_task: Ejecuta la pila de red (embassy_net).
 Función start_wifi: Inicializa la interfaz Wi-Fi, configura DHCP y lanza las tareas, devolviendo el stack de red.
 Función wait_for_connection: Espera a que la conexión y la IP estén disponibles.
 Es esencial para que el servidor web sea accesible en la red.
+```rust
 --- src/wifi.rs ---
 use embassy_executor::Spawner;
 use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
@@ -1627,7 +1630,6 @@ async fn wait_for_connection(stack: Stack<'_>) {
         Timer::after(Duration::from_millis(500)).await;
     }
 }
-
 ```
 
 6. Video
