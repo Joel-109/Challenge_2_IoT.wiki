@@ -72,6 +72,51 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 
 ## 2.1 Cofiguración Experimental
 
+A continuación, se detallan las conexiones físicas de los sensores, actuadores y periféricos utilizados en la arquitectura del sistema IoT de detección de incendios, basados en el microcontrolador *ESP32*.
+
+### Microcontrolador Central: ESP32
+
+La ESP32 se encarga de recibir las lecturas de los sensores, procesar la información, determinar el nivel de riesgo y activar los actuadores correspondientes. La comunicación con la pantalla LCD se realiza mediante el protocolo *I2C*, mientras que los sensores y actuadores restantes se conectan a través de pines GPIO. Además, en otro hilo funciona como servidor web para mostrar la información en tiempo real.
+
+---
+
+### Conexiones de Sensores
+
+| Sensor               | Descripción                         | Pin de datos ESP32 |
+|----------------------|-------------------------------------|---------------------|
+| MQ-2                 | Sensor de gases y humo              | GPIO 34             |
+| Sensor de flama      | Detecta presencia de fuego          | GPIO 19             |
+| DS18B20              | Sensor de temperatura digital       | GPIO 15             |
+
+---
+
+### Conexiones de Pantalla LCD I2C (16x2)
+
+| Componente       | Función            | Pin ESP32 |
+|------------------|--------------------|-----------|
+| SDA              | Datos I2C          | GPIO 23   |
+| SCL              | Reloj I2C          | GPIO 18   |
+| Dirección I2C    | Comunicación       | 0x27      |
+
+---
+
+### Conexiones de Actuadores
+
+| Actuador               | Descripción                    | Pin ESP32 |
+|------------------------|--------------------------------|-----------|
+| LED RGB (Rojo)         | Canal rojo del LED             | GPIO 12   |
+| LED RGB (Verde)        | Canal verde del LED            | GPIO 13   |
+| LED RGB (Azul)         | Canal azul del LED             | GPIO 14   |
+| Buzzer piezoeléctrico  | Alarma sonora                  | GPIO 27   |
+
+---
+
+### Vista en Simulación Wokwi
+
+Este sistema puede ser simulado en [Wokwi](https://wokwi.com/) usando la arquitectura antes descrita. Para acceder al circuito funcional completo:
+
+**[Enlace al circuito en Wokwi](https://wokwi.com/projects/406970337403875329)**
+
 ![Circuito](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Circuito.jpeg?raw=true)
 
 ## 2.2 Resultados y Análisis
