@@ -323,3 +323,1244 @@ Disponible en: https://www.researchgate.net/publication/330597436_Acquisition_an
 [3] DS18B20 Datasheet (https://www.analog.com/en/products/ds18b20.html)
 
 [4] Async Rust vs RTOS Showdown (https://tweedegolf.nl/en/blog/65/async-rust-vs-rtos-showdown)
+
+
+# 5. Anexos
+
+```rust
+--- build.rs ---
+fn main() {
+    linker_be_nice();
+    // make sure linkall.x is the last linker script (otherwise might cause problems with flip-link)
+    println!("cargo:rustc-link-arg=-Tlinkall.x");
+}
+
+fn linker_be_nice() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() > 1 {
+        let kind = &args[1];
+        let what = &args[2];
+
+        match kind.as_str() {
+            "undefined-symbol" => match what.as_str() {
+                "_defmt_timestamp" => {
+                    eprintln!();
+                    eprintln!("💡 `defmt` not found - make sure `defmt.x` is added as a linker script and you have included `use defmt_rtt as _;`");
+                    eprintln!();
+                }
+                "_stack_start" => {
+                    eprintln!();
+                    eprintln!("💡 Is the linker script `linkall.x` missing?");
+                    eprintln!();
+                }
+                _ => (),
+            },
+            // we don't have anything helpful for "missing-lib" yet
+            _ => {
+                std::process::exit(1);
+            }
+        }
+
+        std::process::exit(0);
+    }
+
+    println!(
+        "cargo:rustc-link-arg=-Wl,--error-handling-script={}",
+        std::env::current_exe().unwrap().display()
+    );
+}
+--- src/app.rs ---
+use core::{array, usize};
+
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
+use esp_println::println;
+use heapless::String;
+use serde::{Deserialize, Serialize};
+use ufmt::uwrite;
+
+use super::utils::FloatRepresentation;
+
+pub struct AppState {
+    pub counter: u32,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct SensorValues {
+    pub temp: f64,
+    pub gas: u16,
+    pub flame: bool,
+}
+
+impl SensorValues {
+    pub fn to_string(self) -> String<12> {
+        let mut string = String::new();
+
+        let (int_part, dec_part) = self.temp.float_to_parts(2);
+
+        uwrite!(
+            &mut string,
+            "{}.{},{},{}",
+            int_part,
+            dec_part,
+            self.gas,
+            self.flame as u8
+        )
+        .unwrap();
+
+        string
+    }
+}
+
+pub enum Risk {
+    Low,
+    Moderate,
+    High,
+}
+
+pub const HISTORY_LENGTH: usize = 10;
+
+pub struct ValueHistory<const N: usize> {
+    temp: History<f64, N>,
+    ppm: History<u16, N>,
+    flame: History<bool, N>,
+    new_change: bool,
+}
+
+pub struct ValueHistoryArray([SensorValues; 10]);
+
+impl ValueHistoryArray {
+    pub fn to_string(self) -> String<130> {
+        let mut string = String::new();
+
+        for value in self.0 {
+            string.push_str(&value.to_string()).unwrap();
+            string.push('|').unwrap();
+        }
+
+        string.pop().unwrap();
+
+        string
+    }
+}
+
+impl<const N: usize> ValueHistory<N> {
+    pub fn push_values(&mut self, sensor_values: SensorValues) {
+        self.new_change = true;
+        self.flame.push_value(sensor_values.flame);
+        self.ppm.push_value(sensor_values.gas);
+        self.temp.push_value(sensor_values.temp);
+    }
+
+    pub fn current_values(&self) -> SensorValues {
+        SensorValues {
+            flame: *self.flame.get_current_value(),
+            gas: *self.ppm.get_current_value(),
+            temp: *self.temp.get_current_value(),
+        }
+    }
+
+    pub fn new_change(&mut self) -> bool {
+        if self.new_change {
+            self.new_change = false;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl ValueHistory<10> {
+    /// Very expesive function to run
+    pub fn get_current_values_history(&self) -> ValueHistoryArray {
+        let temp_values = self.temp.get_values_ordered();
+        let ppm_values = self.ppm.get_values_ordered();
+        let flame_values = self.flame.get_values_ordered();
+        let arr = array::from_fn(|i| SensorValues {
+            temp: *temp_values[i],
+            gas: *ppm_values[i],
+            flame: *flame_values[i],
+        });
+
+        ValueHistoryArray(arr)
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Config {
+    pub temp_threshold: f64,
+    pub gas_threshold: u16,
+    pub alarms_enabled: bool,
+    pub data_point_interval: u8,
+}
+
+pub struct History<T: Default + Copy, const N: usize> {
+    inner_values: [T; N],
+    pointer: usize,
+}
+
+impl<T: Default + Copy, const N: usize> History<T, N> {
+    pub fn push_value(&mut self, val: T) {
+        self.inner_values[self.pointer] = val;
+        self.pointer += 1;
+
+        if self.pointer >= N {
+            self.pointer = 0;
+        }
+    }
+
+    const fn default_value(val: T) -> Self {
+        Self {
+            inner_values: [val; N],
+            pointer: 0,
+        }
+    }
+
+    pub fn get_current_value(&self) -> &T {
+        &self.inner_values[self.pointer]
+    }
+
+    pub fn get_values_ordered(&self) -> [&T; N] {
+        let initial_pointer = self.pointer;
+        let mut current_pointer = if initial_pointer + 1 == N {
+            0
+        } else {
+            initial_pointer + 1
+        };
+        let mut return_values: [&T; N] = [&self.inner_values[0]; N]; // Temporary valid initialization
+        return_values[0] = &self.inner_values[initial_pointer];
+        let mut return_values_pointer = 1;
+        while current_pointer != initial_pointer {
+            return_values[return_values_pointer] = &self.inner_values[current_pointer];
+            current_pointer = if current_pointer + 1 == N {
+                0
+            } else {
+                current_pointer + 1
+            };
+            return_values_pointer += 1;
+        }
+        return_values
+    }
+}
+
+pub static CONFIG: Mutex<CriticalSectionRawMutex, Config> = Mutex::new(Config {
+    temp_threshold: 5.,
+    gas_threshold: 1500,
+    alarms_enabled: true,
+    data_point_interval: 3,
+});
+
+pub static VALUE_HISTORY: Mutex<CriticalSectionRawMutex, ValueHistory<10>> =
+    Mutex::new(ValueHistory {
+        temp: History::default_value(0.0),
+        ppm: History::default_value(0),
+        flame: History::default_value(false),
+        new_change: true,
+    });
+
+pub static CURRENT_VALUE: Mutex<CriticalSectionRawMutex, SensorValues> = Mutex::new(SensorValues {
+    temp: 0.,
+    gas: 0,
+    flame: false,
+});
+--- src/bin/main.rs ---
+#![no_std]
+#![no_main]
+
+use embassy_executor::Spawner;
+use esp_hal::clock::CpuClock;
+use esp_hal::rng::Rng;
+use esp_hal::timer::timg::TimerGroup;
+use esp_println::println;
+
+#[panic_handler]
+fn panic(err: &core::panic::PanicInfo) -> ! {
+    println!("{err:?}");
+    loop {}
+}
+
+extern crate alloc;
+
+use async_esp_server as lib;
+use esp_wifi::EspWifiController;
+use lib::peripheral_tasks::*;
+
+#[esp_hal_embassy::main]
+async fn main(spawner: Spawner) {
+    let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    let peripherals = esp_hal::init(config);
+
+    esp_alloc::heap_allocator!(size: 72 * 1024);
+
+    let timer0 = TimerGroup::new(peripherals.TIMG1);
+    esp_hal_embassy::init(timer0.timer0);
+
+    println!("Embassy initialized");
+
+    let timer1 = TimerGroup::new(peripherals.TIMG0);
+
+    let rng = Rng::new(peripherals.RNG);
+    let esp_wifi_ctrl = &*lib::mk_static!(
+        EspWifiController<'static>,
+        esp_wifi::init(timer1.timer0, rng, peripherals.RADIO_CLK).unwrap()
+    );
+
+    let stack = lib::wifi::start_wifi(esp_wifi_ctrl, peripherals.WIFI, rng, &spawner).await;
+
+    let web_app = lib::web::WebApp::default();
+
+    for id in 0..lib::web::WEB_TASK_POOL_SIZE {
+        spawner.must_spawn(lib::web::web_task(
+            id,
+            stack,
+            web_app.router,
+            web_app.config,
+        ));
+    }
+
+    println!("Web server started");
+
+    spawner.must_spawn(test_load());
+
+    //spawner.must_spawn(sensor_reader_task(
+    //    peripherals.GPIO15,
+    //    peripherals.ADC1,
+    //    peripherals.GPIO34,
+    //    peripherals.GPIO19,
+    //));
+    //spawner.must_spawn(display_task(
+    //    peripherals.I2C0.into(),
+    //    peripherals.GPIO18,
+    //    peripherals.GPIO23,
+    //));
+    //spawner.must_spawn(alarms_task(
+    //    peripherals.GPIO12,
+    //    peripherals.GPIO13,
+    //    peripherals.GPIO14,
+    //    peripherals.GPIO27
+    //));
+}
+--- src/cors_layer.rs ---
+use anyhow::Ok;
+use picoserve::{
+    io::Read,
+    response::{ResponseWriter, StatusCode},
+};
+
+struct CorsResponseWriter<W> {
+    response_writer: W,
+}
+
+impl<W: ResponseWriter> ResponseWriter for CorsResponseWriter<W> {
+    type Error = W::Error;
+
+    async fn write_response<
+        R: Read<Error = Self::Error>,
+        H: picoserve::response::HeadersIter,
+        B: picoserve::response::Body,
+    >(
+        self,
+        connection: picoserve::response::Connection<'_, R>,
+        response: picoserve::response::Response<H, B>,
+    ) -> Result<picoserve::ResponseSent, Self::Error> {
+        //if self.request_method == "OPTIONS" {
+        //    let new_response = response
+        //        .with_header("Access-Control-Allow-Origin", "*")
+        //        .with_header(
+        //            "Access-Control-Allow-Methods",
+        //            "GET, POST, PUT, DELETE, OPTIONS",
+        //        )
+        //        .with_header("Access-Control-Allow-Headers", "*")
+        //        .with_status_code(StatusCode::new(200));
+        //
+        //    self.response_writer
+        //        .write_response(connection, new_response)
+        //        .await
+        //} else {
+        //    let new_response = response.with_header("Access-Control-Allow-Origin", "*");
+        //
+        //    self.response_writer
+        //        .write_response(connection, new_response)
+        //        .await
+        //}
+
+        let new_response = response
+            .with_header("Access-Control-Allow-Origin", "*")
+            .with_header(
+                "Access-Control-Allow-Methods",
+                "GET, POST, PUT, DELETE, OPTIONS",
+            )
+            .with_header("Access-Control-Allow-Headers", "*")
+            .with_status_code(StatusCode::new(200));
+
+        self.response_writer
+            .write_response(connection, new_response)
+            .await
+    }
+}
+
+pub struct CorsLayer;
+
+impl<State, PathParameters> picoserve::routing::Layer<State, PathParameters> for CorsLayer {
+    type NextState = State;
+    type NextPathParameters = PathParameters;
+
+    async fn call_layer<
+        'a,
+        R: Read + 'a,
+        NextLayer: picoserve::routing::Next<'a, R, Self::NextState, Self::NextPathParameters>,
+        W: ResponseWriter<Error = R::Error>,
+    >(
+        &self,
+        next: NextLayer,
+        state: &State,
+        path_parameters: PathParameters,
+        _request_parts: picoserve::request::RequestParts<'_>,
+        response_writer: W,
+    ) -> Result<picoserve::ResponseSent, W::Error> {
+        next.run(
+            state,
+            path_parameters,
+            CorsResponseWriter { response_writer },
+        )
+        .await
+    }
+}
+--- src/gas_sensor.rs ---
+use embassy_time::Timer;
+use esp_hal::{
+    analog::adc::{Adc, AdcConfig, AdcPin},
+    gpio::GpioPin,
+    peripherals::ADC1,
+    Blocking,
+};
+use esp_println::println;
+
+pub struct GasSensor<'a> {
+    //pin: GpioPin<34>,
+    adc: Adc<'a, ADC1, Blocking>,
+    analog_pin: AdcPin<GpioPin<34>, ADC1>,
+}
+
+impl<'a> GasSensor<'_> {
+    pub fn new(adc: ADC1, pin: GpioPin<34>) -> Self {
+        let mut adc_config = AdcConfig::default();
+
+        let analog_pin = adc_config.enable_pin(pin, esp_hal::analog::adc::Attenuation::_11dB);
+
+        let adc = Adc::new(adc, adc_config);
+
+        Self { adc, analog_pin }
+    }
+
+    pub async fn get_value(&mut self) -> u16 {
+        let value;
+        loop {
+            let val_err = self.adc.read_oneshot(&mut self.analog_pin);
+
+            if let Err(err) = val_err {
+                println!("Error in gas sensor get_value {err:?}");
+                Timer::after_millis(50).await;
+                continue;
+            }
+
+            value = 4095 - val_err.unwrap();
+            break;
+        }
+
+        value
+    }
+}
+--- src/lcd_display.rs ---
+use embassy_time::Delay;
+use esp_hal::{
+    gpio::AnyPin,
+    i2c::master::{AnyI2c, Config, I2c},
+    Async,
+};
+use hd44780_driver::{
+    bus::I2CBus,
+    charset::{CharsetUniversal, Fallback},
+    memory_map::{MemoryMap1602, StandardMemoryMap},
+    setup::DisplayOptionsI2C,
+    HD44780,
+};
+use heapless::String;
+
+use crate::utils::FloatRepresentation;
+
+pub struct Display<'a> {
+    display:
+        HD44780<I2CBus<I2c<'a, Async>>, StandardMemoryMap<16, 2>, Fallback<CharsetUniversal, 32>>,
+}
+
+impl<'a> Display<'_> {
+    /// Creates a new display instance using the provided I2C peripheral, SCL and SDA pins, and I2C address.
+    ///
+    /// This function initializes an I2C bus using the provided I2C peripheral and the specified SCL (clock)
+    /// and SDA (data) pins. It then sets up an HD44780 display with the given I2C address, resets and clears
+    /// the display, and returns a `Display` instance ready for use. The display is specifically configured
+    /// for a 16x2 layout with a universal character set and a fallback of 32 characters.
+    ///
+    /// # Arguments
+    /// * `i2c` - An `AnyI2c` instance representing the I2C peripheral used for communication with the display.
+    /// * `scl` - An `AnyPin` instance configured as the SCL (clock) line for the I2C bus.
+    /// * `sda` - An `AnyPin` instance configured as the SDA (data) line for the I2C bus.
+    /// * `i2c_address` - The I2C address of the display module (e.g., `0x27` for common I2C LCD backpacks).
+    ///
+    /// # Returns
+    /// A new instance of `Self` containing the initialized HD44780 display, ready for displaying text or other data.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use esp_hal::gpio::AnyPin;
+    /// use esp_hal::i2c::master::AnyI2c;
+    ///
+    /// // Assume these are obtained from the microcontroller's peripherals
+    /// let i2c = peripherals.I2C0;
+    /// let scl = peripherals.GPIO18;
+    /// let sda = peripherals.GPIO23;
+    /// let i2c_address = 0x27; // Common address for I2C LCD backpacks, adjust as needed
+    ///
+    /// // Create a new display instance
+    /// let mut display = Display::new(i2c, scl, sda, i2c_address);
+    ///
+    /// // Now you can use the display, e.g., to show a message
+    /// display.display_temperature(23.5); // Example usage
+    /// ```
+    pub fn new(i2c: AnyI2c, scl: AnyPin, sda: AnyPin, i2c_address: u8) -> Self {
+        let i2c_bus = I2c::new(i2c, Config::default())
+            .unwrap()
+            .with_scl(scl)
+            .with_sda(sda)
+            .into_async();
+
+        let Ok(mut lcd) = HD44780::new(
+            DisplayOptionsI2C::new(MemoryMap1602::new()).with_i2c_bus(i2c_bus, i2c_address),
+            &mut Delay,
+        ) else {
+            panic!("Failed to initialize display");
+        };
+
+        lcd.reset(&mut Delay).unwrap();
+        lcd.clear(&mut Delay).unwrap();
+
+        lcd.set_cursor_xy((0, 0), &mut Delay).unwrap();
+        lcd.write_str("Temperature", &mut Delay).unwrap();
+
+        Self { display: lcd }
+    }
+
+    pub fn display_temperature(&mut self, temp: f64) {
+        let mut temperature_string: String<16> = String::new();
+
+        let (int_part, dec_part) = temp.float_to_parts(1);
+
+        ufmt::uwrite!(&mut temperature_string, "Temp: {}.{}", int_part, dec_part).unwrap();
+
+        self.display.set_cursor_xy((0, 0), &mut Delay).unwrap();
+        self.display
+            .write_str(&temperature_string, &mut Delay)
+            .unwrap();
+    }
+
+    pub fn display_gas(&mut self, gas: u16) {
+        let mut gas_string: String<16> = String::new();
+
+        ufmt::uwrite!(&mut gas_string, "Gas: {}", gas).unwrap();
+
+        self.display.set_cursor_xy((0, 1), &mut Delay).unwrap();
+        self.display.write_str(&gas_string, &mut Delay).unwrap();
+    }
+}
+--- src/lib.rs ---
+#![no_std]
+#![feature(impl_trait_in_assoc_type)]
+
+pub mod app;
+pub mod cors_layer;
+pub mod gas_sensor;
+pub mod lcd_display;
+pub mod peripheral_tasks;
+pub mod temp_sensor;
+pub mod utils;
+pub mod web;
+pub mod wifi;
+
+#[macro_export]
+macro_rules! mk_static {
+    ($t:ty,$val:expr) => {{
+        static STATIC_CELL: static_cell::StaticCell<$t> = static_cell::StaticCell::new();
+        #[deny(unused_attributes)]
+        let x = STATIC_CELL.uninit().write(($val));
+        x
+    }};
+}
+--- src/peripheral_tasks.rs ---
+use core::{array, default};
+
+use super::app::{Risk, SensorValues};
+use crate::app::{CONFIG, VALUE_HISTORY};
+use crate::gas_sensor::GasSensor;
+use crate::lcd_display;
+use crate::temp_sensor::TemperatureSensor;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+use embassy_time::Timer;
+use esp_hal::gpio::{Flex, GpioPin, Input, InputConfig, Level, Output, OutputConfig};
+use esp_hal::i2c::master::AnyI2c;
+use esp_hal::peripherals::ADC1;
+use esp_println::println;
+
+pub static SENSOR_VALS_SIGNAL: Signal<CriticalSectionRawMutex, SensorValues> = Signal::new();
+pub static RISK_SIGNAL: Signal<CriticalSectionRawMutex, Risk> = Signal::new();
+
+#[embassy_executor::task]
+pub async fn test_load() {
+    let mut last_values = SensorValues {
+        temp: 0.,
+        gas: 0,
+        flame: false,
+    };
+
+    let mut save_counter = 0;
+
+    let mut state = State::Increase;
+
+    enum State {
+        Decrease,
+        Increase,
+    }
+
+    let mut queue: Option<Queue<5>> = None;
+
+    loop {
+        let config = CONFIG.lock().await.clone();
+
+        let mut sensor_values = SensorValues {
+            temp: last_values.temp,
+            gas: last_values.gas,
+            flame: !last_values.flame,
+        };
+
+        match state {
+            State::Decrease => {
+                sensor_values.temp -= 0.01;
+                sensor_values.gas -= 1
+            }
+            State::Increase => {
+                sensor_values.temp += 0.01;
+                sensor_values.gas += 1
+            }
+        }
+
+        if sensor_values.temp > 90. || sensor_values.gas > 9000 {
+            state = State::Decrease;
+        }
+
+        if sensor_values.temp < 5. || sensor_values.gas < 50 {
+            state = State::Increase;
+        }
+
+        last_values = sensor_values.clone();
+
+        save_counter += 1;
+
+        SENSOR_VALS_SIGNAL.signal(sensor_values.clone());
+
+        let prev_temp = match &mut queue {
+            Some(queue) => queue.push(sensor_values.temp),
+            None => {
+                queue = Some(Queue::new(sensor_values.temp));
+                sensor_values.temp
+            }
+        };
+
+        let risk = get_risk(
+            &sensor_values,
+            config.gas_threshold,
+            config.temp_threshold,
+            prev_temp,
+        );
+
+        if save_counter > config.data_point_interval {
+            let mut value_history = VALUE_HISTORY.lock().await;
+            value_history.push_values(sensor_values);
+            save_counter = 0;
+        }
+
+        save_counter += 1;
+
+        if config.alarms_enabled {
+            RISK_SIGNAL.signal(risk);
+        } else {
+            RISK_SIGNAL.signal(Risk::Low);
+        }
+
+        Timer::after_millis(50).await;
+    }
+}
+
+#[embassy_executor::task]
+pub async fn sensor_reader_task(
+    temperature_pin: GpioPin<15>,
+    adc: ADC1,
+    pin: GpioPin<34>,
+    flame_pin: GpioPin<19>,
+) {
+    let mut wire_pin = Flex::new(temperature_pin);
+    wire_pin.set_as_open_drain(esp_hal::gpio::Pull::Up);
+    wire_pin.set_as_output();
+
+    let mut gas_sensor = GasSensor::new(adc, pin);
+    let mut temperature_sensor = TemperatureSensor::new(&mut wire_pin).await;
+
+    let input_config = InputConfig::default();
+    let flame_sensor = Input::new(flame_pin, input_config);
+
+    loop {
+        let Ok(temp) = temperature_sensor.read_temperature() else {
+            continue;
+        };
+
+        let gas_value = gas_sensor.get_value().await;
+
+        let flame_value = flame_sensor.is_low();
+
+        SENSOR_VALS_SIGNAL.signal(SensorValues {
+            temp,
+            gas: gas_value,
+            flame: flame_value,
+        });
+        Timer::after_millis(100).await;
+    }
+}
+
+#[embassy_executor::task]
+pub async fn display_task(i2c: AnyI2c, scl: GpioPin<18>, sda: GpioPin<23>) {
+    let i2c_address = 0x27;
+
+    let mut display = lcd_display::Display::new(i2c, scl.into(), sda.into(), i2c_address);
+
+    let mut save_counter = 0;
+
+    let mut queue: Option<Queue<5>> = None;
+
+    loop {
+        let values = SENSOR_VALS_SIGNAL.wait().await;
+        let config = CONFIG.lock().await.clone();
+
+        display.display_temperature(values.temp);
+        display.display_gas(values.gas);
+
+        let prev_temp = match &mut queue {
+            Some(queue) => queue.push(values.temp),
+            None => {
+                queue = Some(Queue::new(values.temp));
+                values.temp
+            }
+        };
+
+        let risk = get_risk(
+            &values,
+            config.gas_threshold,
+            config.temp_threshold,
+            prev_temp,
+        );
+
+        if save_counter > config.data_point_interval {
+            let mut value_history = VALUE_HISTORY.lock().await;
+            value_history.push_values(values);
+            save_counter = 0;
+        }
+
+        save_counter += 1;
+
+        if config.alarms_enabled {
+            RISK_SIGNAL.signal(risk);
+        } else {
+            RISK_SIGNAL.signal(Risk::Low);
+        }
+    }
+}
+
+fn get_risk(
+    sensor_values: &SensorValues,
+    gas_threshold: u16,
+    temp_threshold: f64,
+    prev_temp: f64,
+) -> Risk {
+    if sensor_values.flame {
+        return Risk::High;
+    }
+
+    let delta_temperature = sensor_values.temp - prev_temp;
+    println!("delta temperature: {delta_temperature}");
+    if sensor_values.gas > gas_threshold && delta_temperature > temp_threshold {
+        return Risk::High;
+    }
+
+    if sensor_values.gas > gas_threshold || delta_temperature > temp_threshold {
+        return Risk::Moderate;
+    }
+
+    Risk::Low
+}
+
+#[embassy_executor::task]
+pub async fn alarms_task(
+    red: GpioPin<12>,
+    green: GpioPin<13>,
+    blue: GpioPin<14>,
+    buzzer: GpioPin<27>,
+) {
+    let mut r = Output::new(red, Level::Low, OutputConfig::default());
+    let mut g = Output::new(green, Level::Low, OutputConfig::default());
+    let mut b = Output::new(blue, Level::Low, OutputConfig::default());
+    let mut piezzo_buzzer = Output::new(buzzer, Level::Low, OutputConfig::default());
+    loop {
+        let risk = RISK_SIGNAL.wait().await;
+
+        match risk {
+            Risk::Low => {
+                println!("Low Risk");
+                r.set_level(Level::Low);
+                g.set_level(Level::High);
+                b.set_level(Level::Low); // Cian (Verde + Azul)
+                piezzo_buzzer.set_level(Level::Low);
+            }
+            Risk::Moderate => {
+                println!("Moderate Risk");
+                r.set_level(Level::Low);
+                g.set_level(Level::Low);
+                b.set_level(Level::High);
+                piezzo_buzzer.set_level(Level::Low);
+            }
+            Risk::High => {
+                println!("High Risk");
+                r.set_level(Level::High); // Rojo
+                g.set_level(Level::Low);
+                b.set_level(Level::Low);
+                piezzo_buzzer.set_level(Level::High);
+            }
+        }
+    }
+}
+
+struct Queue<const N: usize> {
+    pointer: usize,
+    array: [f64; N],
+}
+
+impl<const N: usize> Queue<N> {
+    fn new(default: f64) -> Queue<N> {
+        let array = [default; N];
+
+        Queue { pointer: 0, array }
+    }
+
+    fn push(&mut self, temp: f64) -> f64 {
+        let last_temp = self.array[self.pointer];
+        self.array[self.pointer] = temp;
+
+        if self.pointer + 1 == N {
+            self.pointer = 0
+        } else {
+            self.pointer += 1;
+        }
+
+        last_temp
+    }
+}
+--- src/temp_sensor.rs ---
+use anyhow::Result;
+use embassy_time::{Delay, Duration, Timer};
+use esp_hal::gpio::Flex;
+use esp_println::println;
+use onecable::{ds18b20::DS18B20, OneWire};
+
+pub struct TemperatureSensor<'a> {
+    temp_sensor: DS18B20,
+    wire: OneWire<'a, Flex<'a>>,
+}
+
+impl<'a> TemperatureSensor<'a> {
+    /// Creates a new temperature sensor instance using the provided one-wire bus pin.
+    ///
+    /// This function initializes the one-wire bus, reads the ROM code of the connected DS18B20 sensor,
+    /// and creates a `DS18B20` instance from it. It retries reading the ROM code until successful.
+    ///
+    /// # Arguments
+    /// * `wire_pin` - A mutable reference to a `Flex` pin configured for one-wire communication. The pin
+    ///   must be set as open-drain with a pull-up resistor and configured as an output before passing
+    ///   it to this function. See the example below for the proper setup.
+    ///
+    /// # Returns
+    /// A new instance of `Self` containing the initialized `DS18B20` sensor and the one-wire bus.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use esp_hal::gpio::Flex;
+    ///
+    /// let pin = peripherals.GPIO15; // Example pin
+    ///
+    /// // Assuming `pin` is a GPIO pin (e.g., GpioPin from esp_hal)
+    /// let mut wire_pin = Flex::new(pin);
+    /// wire_pin.set_as_open_drain(esp_hal::gpio::Pull::Up);
+    /// wire_pin.set_as_output();
+    ///
+    /// let sensor = TemperatureSensor::new(&mut wire_pin).await;
+    /// ```
+    ///
+    /// # Notes
+    /// - This function is asynchronous and must be called within an async context (e.g., an `async fn`).
+    /// - It loops indefinitely until it successfully reads the ROM code from the sensor. In production
+    ///   code, consider adding a timeout mechanism to prevent infinite loops.
+    /// - Internally, a `Delay` object (typically from `esp_hal::delay::Delay`) is used for timing
+    ///   operations and is initialized as `let mut delay = Delay;`. Ensure the environment supports this.
+    pub async fn new(wire_pin: &'a mut Flex<'a>) -> Self {
+        let mut wire = OneWire::new(wire_pin);
+
+        let mut delay = Delay;
+
+        let output = wire.initialize_bus(&mut delay).unwrap();
+
+        println!("Initialize bus status is: {output}");
+
+        Timer::after(Duration::from_secs(1)).await;
+
+        //let rom_code = match wire.read_rom(&mut delay) {
+        //    Ok(rom) => rom,
+        //    Err(e) => {
+        //        println!("Failed to read ROM: {:?}", e);
+        //        panic!("ROM read error");
+        //    }
+        //};
+
+        let rom_code;
+
+        loop {
+            let rom_val = wire.read_rom(&mut delay);
+
+            if let Err(err) = rom_val {
+                println!("Error reading rom code: {err}, retriying");
+                Timer::after(Duration::from_secs(1)).await;
+                continue;
+            } else if let Ok(rom) = rom_val {
+                rom_code = rom;
+                break;
+            }
+        }
+        println!("The rom code is: {rom_code}");
+
+        let temp_sensor = DS18B20::try_from(rom_code).unwrap();
+
+        Self { temp_sensor, wire }
+    }
+
+    pub fn read_temperature(&mut self) -> Result<f64> {
+        let val = self
+            .temp_sensor
+            .read_temperature(&mut self.wire, &mut Delay, &mut Delay)?
+            .into();
+
+        Ok(val)
+    }
+}
+--- src/utils.rs ---
+pub trait FloatRepresentation {
+    fn float_to_parts(self, decimals: u8) -> (u16, u16);
+}
+
+impl FloatRepresentation for f64 {
+    fn float_to_parts(self, decimals: u8) -> (u16, u16) {
+        let num_part = self as u16;
+        let multiplier = 10_u16.pow(decimals.into());
+
+        let dec_part = ((self - num_part as f64) * multiplier as f64) as u16;
+
+        (num_part, dec_part)
+    }
+}
+--- src/web.rs ---
+use embassy_net::Stack;
+use embassy_time::Duration;
+use esp_alloc as _;
+use heapless::String;
+use picoserve::{
+    extract,
+    response::{json, File},
+    routing::{self, get, post},
+    AppBuilder, AppRouter, Router,
+};
+
+use crate::{
+    app::{self, SensorValues, CONFIG, VALUE_HISTORY},
+    cors_layer::CorsLayer,
+    peripheral_tasks::{RISK_SIGNAL, SENSOR_VALS_SIGNAL},
+};
+
+pub struct Application;
+
+impl AppBuilder for Application {
+    type PathRouter = impl routing::PathRouter;
+
+    fn build_app(self) -> picoserve::Router<Self::PathRouter> {
+        picoserve::Router::new()
+            .route(
+                "/",
+                routing::get_service(File::html(include_str!("iot_dashboard/dist/index.html"))),
+            )
+            .route(
+                "/index.css",
+                routing::get_service(File::css(include_str!("iot_dashboard/dist/index.css"))),
+            )
+            .route(
+                "/index.js",
+                routing::get_service(File::javascript(include_str!(
+                    "iot_dashboard/dist/index.js"
+                ))),
+            )
+            .route(
+                "/config",
+                post(|extract::Json::<app::Config>(config)| async move {
+                    let mut state = CONFIG.lock().await;
+
+                    *state = config
+                })
+                .get(|| async {
+                    let config = CONFIG.lock().await.clone();
+
+                    let json_value: json::Json<app::Config> = picoserve::extract::Json(config);
+
+                    json_value
+                }),
+            )
+            .route(
+                "/values",
+                get(|| async {
+                    let mut value_history = VALUE_HISTORY.lock().await;
+
+                    let vals_info = SensorValuesInfo {
+                        sensor_values: value_history.current_values(),
+                        has_changed: value_history.new_change(),
+                    };
+
+                    drop(value_history);
+
+                    vals_info.to_string()
+                }),
+            )
+            .route(
+                "/values/now",
+                get(|| async {
+                    let real_time_values = SENSOR_VALS_SIGNAL.wait().await;
+                    let risk = RISK_SIGNAL.wait().await;
+
+                    let mut real_str: String<14> = String::new();
+                    let val_string = real_time_values.to_string();
+                    real_str.push_str(&val_string).unwrap();
+
+                    real_str.push(',').unwrap();
+
+                    real_str
+                        .push(match risk {
+                            app::Risk::Low => '0',
+                            app::Risk::Moderate => '1',
+                            app::Risk::High => '2',
+                        })
+                        .unwrap();
+
+                    real_str
+                }),
+            )
+            .route(
+                "/values/history",
+                get(|| async {
+                    let value_history = VALUE_HISTORY.lock().await.get_current_values_history();
+
+                    value_history.to_string()
+                }),
+            )
+            .layer(CorsLayer)
+    }
+}
+
+pub const WEB_TASK_POOL_SIZE: usize = 2;
+
+#[embassy_executor::task(pool_size = WEB_TASK_POOL_SIZE)]
+pub async fn web_task(
+    id: usize,
+    stack: Stack<'static>,
+    router: &'static AppRouter<Application>,
+    config: &'static picoserve::Config<Duration>,
+) -> ! {
+    let port = 80;
+    let mut tcp_rx_buffer = [0; 1024];
+    let mut tcp_tx_buffer = [0; 1024];
+    let mut http_buffer = [0; 2048];
+
+    picoserve::listen_and_serve(
+        id,
+        router,
+        config,
+        stack,
+        port,
+        &mut tcp_rx_buffer,
+        &mut tcp_tx_buffer,
+        &mut http_buffer,
+    )
+    .await
+}
+
+pub struct WebApp {
+    pub router: &'static Router<<Application as AppBuilder>::PathRouter>,
+    pub config: &'static picoserve::Config<Duration>,
+}
+
+impl Default for WebApp {
+    fn default() -> Self {
+        let router = picoserve::make_static!(AppRouter<Application>, Application.build_app());
+
+        let config = picoserve::make_static!(
+            picoserve::Config<Duration>,
+            picoserve::Config::new(picoserve::Timeouts {
+                start_read_request: Some(Duration::from_secs(5)),
+                read_request: Some(Duration::from_secs(1)),
+                write: Some(Duration::from_secs(1)),
+            })
+            .keep_connection_alive()
+        );
+
+        Self { router, config }
+    }
+}
+
+struct SensorValuesInfo {
+    sensor_values: SensorValues,
+    has_changed: bool,
+}
+
+impl SensorValuesInfo {
+    fn to_string(self) -> String<14> {
+        let sensor_values_string = self.sensor_values.to_string();
+        let mut sensor_info_string = String::new();
+
+        sensor_info_string
+            .push_str(sensor_values_string.as_str())
+            .unwrap();
+
+        sensor_info_string.push(' ').unwrap();
+
+        if self.has_changed {
+            sensor_info_string.push('1').unwrap();
+        } else {
+            sensor_info_string.push('0').unwrap();
+        }
+
+        sensor_info_string
+    }
+}
+--- src/wifi.rs ---
+use embassy_executor::Spawner;
+use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
+use embassy_time::{Duration, Timer};
+use esp_hal::rng::Rng;
+use esp_println as _;
+use esp_println::println;
+use esp_wifi::wifi::{self, WifiController, WifiDevice, WifiEvent, WifiState};
+use esp_wifi::EspWifiController;
+
+use crate::mk_static;
+
+const SSID: &str = "EstebanNetwork";
+const PASSWORD: &str = "mADwPRYDaJQ=";
+
+#[embassy_executor::task]
+async fn connection_task(mut controller: WifiController<'static>) {
+    println!("start connection task");
+    println!("Device capabilities: {:?}", controller.capabilities());
+    loop {
+        if esp_wifi::wifi::wifi_state() == WifiState::StaConnected {
+            controller.wait_for_event(WifiEvent::StaDisconnected).await;
+            Timer::after(Duration::from_millis(5000)).await
+        }
+
+        if !matches!(controller.is_started(), Ok(true)) {
+            let client_config = wifi::Configuration::Client(wifi::ClientConfiguration {
+                ssid: SSID.try_into().unwrap(),
+                password: PASSWORD.try_into().unwrap(),
+                ..Default::default()
+            });
+            controller.set_configuration(&client_config).unwrap();
+            println!("Starting wifi");
+            controller.start_async().await.unwrap();
+            println!("Wifi started!");
+        }
+        println!("About to connect...");
+
+        match controller.connect_async().await {
+            Ok(_) => println!("Wifi connected!"),
+            Err(e) => {
+                println!("Failed to connect to wifi: {:?}", e);
+                Timer::after(Duration::from_millis(5000)).await
+            }
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn net_task(mut runner: Runner<'static, WifiDevice<'static>>) {
+    runner.run().await
+}
+
+pub async fn start_wifi(
+    esp_wifi_ctrl: &'static EspWifiController<'static>,
+    wifi: esp_hal::peripherals::WIFI,
+    mut rng: Rng,
+    spawner: &Spawner,
+) -> Stack<'static> {
+    let (controller, interfaces) = esp_wifi::wifi::new(esp_wifi_ctrl, wifi).unwrap();
+    let wifi_interface = interfaces.sta;
+    let net_seed = rng.random() as u64 | ((rng.random() as u64) << 32);
+
+    let dhcp_config = DhcpConfig::default();
+    let net_config = embassy_net::Config::dhcpv4(dhcp_config);
+
+    // Init network stack
+    let (stack, runner) = embassy_net::new(
+        wifi_interface,
+        net_config,
+        mk_static!(StackResources<3>, StackResources::<3>::new()),
+        net_seed,
+    );
+
+    spawner.spawn(connection_task(controller)).ok();
+    spawner.spawn(net_task(runner)).ok();
+
+    wait_for_connection(stack).await;
+
+    stack
+}
+
+async fn wait_for_connection(stack: Stack<'_>) {
+    println!("Waiting for link to be up");
+    loop {
+        if stack.is_link_up() {
+            break;
+        }
+        Timer::after(Duration::from_millis(500)).await;
+    }
+
+    println!("Waiting to get IP address...");
+    loop {
+        if let Some(config) = stack.config_v4() {
+            println!("Got IP: {}", config.address);
+            break;
+        }
+        Timer::after(Duration::from_millis(500)).await;
+    }
+}
+
+
+```
