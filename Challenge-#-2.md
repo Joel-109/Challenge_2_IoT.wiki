@@ -328,9 +328,18 @@ Disponible en: https://www.researchgate.net/publication/330597436_Acquisition_an
 
 
 # 5. Anexos
-
-```rust
+´´ŕust
 --- src/app.rs ---
+Este archivo define las estructuras y funciones principales de la aplicación. Contiene la lógica para gestionar el estado de la aplicación, los valores de los sensores y la configuración del sistema. Aquí se definen estructuras clave como:
+
+AppState: Maneja el estado general de la aplicación, como un contador.
+SensorValues: Almacena los valores de temperatura (temp), gas (gas) y detección de llama (flame), con un método to_string para convertirlos a cadenas.
+Risk: Enumera los niveles de riesgo (Low, Moderate, High).
+ValueHistory: Estructura genérica para almacenar un historial de valores de sensores (temperatura, gas, llama) con una longitud configurable, incluyendo métodos para agregar valores y recuperar el historial.
+ValueHistoryArray: Representa un arreglo fijo de SensorValues para el historial, con un método to_string para formatearlo.
+Config: Almacena parámetros de configuración como umbrales de temperatura y gas, estado de alarmas y el intervalo de recolección de datos.
+También incluye variables estáticas globales (CONFIG, VALUE_HISTORY, CURRENT_VALUE) protegidas por mutex para acceso concurrente seguro.
+
 use core::{array, usize};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -524,9 +533,16 @@ pub static CURRENT_VALUE: Mutex<CriticalSectionRawMutex, SensorValues> = Mutex::
     gas: 0,
     flame: false,
 });
-```
-```rust
 --- src/bin/main.rs ---
+Este archivo es el punto de entrada del programa, diseñado para sistemas embebidos sin std. Utiliza la biblioteca embassy para:
+
+Configurar el hardware (reloj, temporizadores, generador de números aleatorios, etc.) mediante esp_hal.
+Inicializar el sistema operativo embebido con esp_hal_embassy.
+Configurar la red Wi-Fi utilizando esp_wifi.
+Lanzar tareas asíncronas para el servidor web (web_task) y pruebas (test_load), con tareas de sensores, pantalla y alarmas
+Gestionar la memoria dinámica con un allocator personalizado (esp_alloc).
+El programa se ejecuta en un bucle infinito tras iniciar el servidor web y las tareas.
+
 #![no_std]
 #![no_main]
 
@@ -583,29 +599,33 @@ async fn main(spawner: Spawner) {
 
     println!("Web server started");
 
-    spawner.must_spawn(test_load());
+    //spawner.must_spawn(test_load());
 
-    //spawner.must_spawn(sensor_reader_task(
-    //    peripherals.GPIO15,
-    //    peripherals.ADC1,
-    //    peripherals.GPIO34,
-    //    peripherals.GPIO19,
-    //));
-    //spawner.must_spawn(display_task(
-    //    peripherals.I2C0.into(),
-    //    peripherals.GPIO18,
-    //    peripherals.GPIO23,
-    //));
-    //spawner.must_spawn(alarms_task(
-    //    peripherals.GPIO12,
-    //    peripherals.GPIO13,
-    //    peripherals.GPIO14,
-    //    peripherals.GPIO27
-    //));
+    spawner.must_spawn(sensor_reader_task(
+        peripherals.GPIO15,
+        peripherals.ADC1,
+        peripherals.GPIO34,
+        peripherals.GPIO19,
+    ));
+    spawner.must_spawn(display_task(
+        peripherals.I2C0.into(),
+        peripherals.GPIO18,
+        peripherals.GPIO23,
+    ));
+    spawner.must_spawn(alarms_task(
+        peripherals.GPIO12,
+        peripherals.GPIO13,
+        peripherals.GPIO14,
+        peripherals.GPIO27
+    ));
 }
-```
-```rustc
 --- src/cors_layer.rs ---
+Implementa una capa de middleware para manejar solicitudes CORS (Cross-Origin Resource Sharing). Esto permite que la interfaz web acceda al servidor desde un dominio diferente, algo esencial en aplicaciones embebidas con interfaz web. Define:
+
+CorsResponseWriter: Añade cabeceras CORS a las respuestas HTTP, como Access-Control-Allow-Origin: *.
+CorsLayer: Integra esta funcionalidad en el enrutador del servidor (picoserve), aplicándola a todas las rutas.
+Es crucial para la interoperabilidad entre el frontend y el backend, y tambien para el testeo de el backend, con otro servidor frontend.
+
 use anyhow::Ok;
 use picoserve::{
     io::Read,
@@ -691,9 +711,13 @@ impl<State, PathParameters> picoserve::routing::Layer<State, PathParameters> for
         .await
     }
 }
-```
-```rust
 --- src/gas_sensor.rs ---
+Define la estructura GasSensor para interactuar con un sensor de gas conectado al microcontrolador vía un pin analógico (GPIO34) y un ADC (Conversor Analógico-Digital). Incluye:
+
+Método new: Inicializa el sensor con una configuración de atenuación de 11 dB.
+Método get_value: Lee de forma asíncrona el valor del sensor, restando el valor leído de 4095 (máximo del ADC) y reintentando en caso de errores con un retraso de 50 ms.
+Maneja errores de lectura imprimiéndolos.
+
 use embassy_time::Timer;
 use esp_hal::{
     analog::adc::{Adc, AdcConfig, AdcPin},
@@ -738,9 +762,14 @@ impl<'a> GasSensor<'_> {
         value
     }
 }
-```
-```rust
 --- src/lcd_display.rs ---
+Contiene la implementación para controlar una pantalla LCD mediante una interfaz I2C. Define la estructura Display que:
+
+Usa la biblioteca hd44780_driver para comunicarse con pantallas tipo HD44780 (16x2).
+Método new: Inicializa la pantalla con un bus I2C, pines SCL/SDA y una dirección I2C (e.g., 0x27), configurándola para mostrar "Temperature" al inicio.
+Métodos display_temperature y display_gas: Muestran la temperatura (con una decimal) y el valor de gas en líneas separadas, formateando los datos con FloatRepresentation.
+Incluye documentación detallada para su uso.
+
 use embassy_time::Delay;
 use esp_hal::{
     gpio::AnyPin,
@@ -842,9 +871,13 @@ impl<'a> Display<'_> {
         self.display.write_str(&gas_string, &mut Delay).unwrap();
     }
 }
-```
-```rust
 --- src/lib.rs ---
+Actúa como el archivo principal de la biblioteca del proyecto. No contiene lógica directa, pero:
+
+Exporta módulos públicos: app, cors_layer, gas_sensor, lcd_display, peripheral_tasks, temp_sensor, utils, web, wifi.
+Define la macro mk_static!: Crea variables estáticas de manera segura usando static_cell, útil para sistemas embebidos sin std y para tener lifetimes staticos.
+Es el punto de entrada para importar funcionalidades al resto del proyecto.
+
 #![no_std]
 #![feature(impl_trait_in_assoc_type)]
 
@@ -868,6 +901,15 @@ macro_rules! mk_static {
     }};
 }
 --- src/peripheral_tasks.rs ---
+Define tareas asíncronas para gestionar los periféricos del sistema:
+
+test_load: Simula valores de sensores (temperatura, gas, llama) para pruebas, actualizando señales (SENSOR_VALS_SIGNAL, RISK_SIGNAL) y el historial.
+sensor_reader_task: Lee valores reales de sensores de temperatura (DS18B20), gas y llama, enviándolos vía señales.
+display_task: Actualiza la pantalla LCD con valores de temperatura y gas, calcula riesgos y actualiza el historial.
+alarms_task: Controla LEDs (rojo, verde, azul) y un zumbador según el nivel de riesgo recibido por RISK_SIGNAL.
+get_risk: Calcula el nivel de riesgo basado en umbrales y cambios de temperatura.
+Incluye una cola (Queue) implementada a travez de un ring buffer para rastrear valores previos de temperatura, y calcular el riesgo en base a estos.
+
 use core::{array, default};
 
 use super::app::{Risk, SensorValues};
@@ -1143,9 +1185,13 @@ impl<const N: usize> Queue<N> {
         last_temp
     }
 }
-```
-```rust
 --- src/temp_sensor.rs ---
+Implementa la estructura TemperatureSensor para interactuar con un sensor DS18B20 a través de un bus one-wire. Ofrece:
+
+Método new: Inicializa el sensor leyendo su código ROM, reintentando si falla.
+Método read_temperature: Lee la temperatura de forma asíncrona, devolviendo un Result<f64>.
+Usa onecable para la comunicación one-wire y maneja errores con reintentos.
+
 use anyhow::Result;
 use embassy_time::{Delay, Duration, Timer};
 use esp_hal::gpio::Flex;
@@ -1240,9 +1286,12 @@ impl<'a> TemperatureSensor<'a> {
         Ok(val)
     }
 }
-```
-```rust
 --- src/utils.rs ---
+Contiene utilidades generales, incluyendo el trait FloatRepresentation:
+
+Método float_to_parts: Convierte un número flotante (f64) en partes entera y decimal, útil para formatear salidas como la temperatura en la pantalla LCD.
+Es una herramienta auxiliar para otros módulos.
+
 pub trait FloatRepresentation {
     fn float_to_parts(self, decimals: u8) -> (u16, u16);
 }
@@ -1257,9 +1306,20 @@ impl FloatRepresentation for f64 {
         (num_part, dec_part)
     }
 }
-```
-```rust
 --- src/web.rs ---
+Define la lógica del servidor web embebido con picoserve. Incluye:
+
+Estructura Application: Configura rutas para:
+/: Sirve el HTML del dashboard.
+/index.css y /index.js: Sirven archivos estáticos de estilo y lógica.
+/config: GET para obtener la configuración, POST para actualizarla.
+/values: Devuelve los valores actuales de sensores y si han cambiado.
+/values/now: Proporciona valores en tiempo real con nivel de riesgo.
+/values/history: Retorna el historial de valores.
+Tarea web_task: Ejecuta el servidor en un puerto (80) con buffers para manejar solicitudes HTTP.
+Estructura WebApp: Encapsula el enrutador y la configuración del servidor.
+Aplica la capa CORS para accesibilidad web y facilidad a la hora de testear y prototipar el frontend.
+
 use embassy_net::Stack;
 use embassy_time::Duration;
 use esp_alloc as _;
@@ -1438,9 +1498,15 @@ impl SensorValuesInfo {
         sensor_info_string
     }
 }
-```
-```rust
 --- src/wifi.rs ---
+Maneja la conexión Wi-Fi del sistema:
+
+Tarea connection_task: Establece y mantiene la conexión a una red Wi-Fi con SSID y contraseña definidos.
+Tarea net_task: Ejecuta la pila de red (embassy_net).
+Función start_wifi: Inicializa la interfaz Wi-Fi, configura DHCP y lanza las tareas, devolviendo el stack de red.
+Función wait_for_connection: Espera a que la conexión y la IP estén disponibles.
+Es esencial para que el servidor web sea accesible en la red.
+
 use embassy_executor::Spawner;
 use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
