@@ -65,8 +65,117 @@ En lo que concierne a la arquitectura planteada, a continuación se exponen los 
 ![Diagrama de arquitectura del sistema IoT](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_de_Bloques_Challenge2_IoT.png?raw=true)
 
 ## 1.3 Desarrollo Teórico Modular
+### 1.3 Desarrollo Teórico Modular
+
+En esta sección, se describe el desarrollo teórico modular del sistema IoT para la detección de incendios forestales, con un enfoque en el flujo del programa y su representación en el diagrama de flujo UML. Este diseño modular organiza el sistema en tareas paralelas que interactúan de manera coordinada para garantizar la monitorización y control en tiempo real. A continuación, se detalla cómo el flujo del programa está estructurado y cómo las tareas se relacionan entre sí.
+
+---
+
+#### Arquitectura Modular y Flujo del Programa
+
+El sistema utiliza una arquitectura modular basada en un microcontrolador ESP32, diseñado para ejecutar múltiples tareas en paralelo. Estas tareas incluyen la lectura de sensores, la actualización del display, la gestión de alarmas y el control remoto vía web. El diagrama UML representa este flujo, mostrando la inicialización del hardware, la creación de tareas y su operación continua. Las tareas se comunican mediante señales (como `SENSOR_VALS_SIGNAL` y `RISK_SIGNAL`) y usan mutexes (como `CONFIG` y `VALUE_HISTORY`) para sincronizar el acceso a datos compartidos.
 
 ![Diagrama UML](https://github.com/Joel-109/Challenge_2_IoT/blob/main/Diagrama_UML.jpeg?raw=true)
+
+Este diagrama de flujo muestra cómo las tareas operan simultáneamente, cada una con un propósito específico, y cómo el programa fluye a través de señales y sincronización para mantener la coherencia de los datos.
+
+---
+
+#### Flujo Detallado del Programa
+
+El flujo del programa se divide en etapas clave, desde la inicialización hasta la ejecución continua de las tareas. A continuación, se explica cada etapa:
+
+**1. Inicialización del Sistema**
+
+- **Configuración del Hardware:**  
+  Se inicializan los pines GPIO para sensores (temperatura, gas, llama), actuadores (LEDs, buzzer), el display LCD, el módulo Wi-Fi y el servidor web.
+
+- **Creación de Tareas:**  
+  Se lanzan tareas asíncronas que se ejecutan en paralelo en los núcleos del ESP32, cada una dedicada a una función específica.
+
+**Flujo:**  
+- Encendido → Configuración del hardware → Creación de tareas → Ejecución paralela de tareas.
+
+---
+
+**2. Sensor Reader Task: Recolección de Datos**
+
+- **Bucle Continuo:**  
+  - Lee los sensores cada 100 ms.
+  - Empaqueta los datos en un objeto `SensorValues`.
+  - Envía los datos a través de `SENSOR_VALS_SIGNAL`.
+  - Espera 100 ms antes de repetir.
+
+- **Rol en el Flujo:**  
+  Actúa como la fuente de datos del sistema, iniciando el flujo al proporcionar lecturas frescas para las demás tareas.
+
+**Flujo:**  
+- Leer sensores → Empaquetar datos → Enviar `SENSOR_VALS_SIGNAL` → Esperar 100 ms → Repetir.
+
+---
+
+**3. Display Task: Procesamiento y Visualización**
+
+- **Bucle Continuo:**  
+  - Espera `SENSOR_VALS_SIGNAL`.
+  - Bloquea el mutex `CONFIG` para leer la configuración (e.g., umbrales).
+  - Actualiza el display LCD con los valores de sensores.
+  - Calcula el nivel de riesgo (Bajo, Moderado, Alto) y lo envía vía `RISK_SIGNAL`.
+  - Gestiona el historial de datos bloqueando `VALUE_HISTORY` cuando es necesario.
+
+- **Rol en el Flujo:**  
+  Procesa los datos recibidos, los muestra al usuario y pasa el nivel de riesgo a la siguiente tarea.
+
+**Flujo:**  
+- Esperar `SENSOR_VALS_SIGNAL` → Bloquear `CONFIG` → Actualizar LCD → Calcular riesgo → Enviar `RISK_SIGNAL` → Gestionar historial → Repetir.
+
+---
+
+**4. Alarms Task: Respuesta Inmediata**
+
+- **Bucle Continuo:**  
+  - Espera `RISK_SIGNAL`.
+  - Ajusta los actuadores (LED RGB y buzzer) según el nivel de riesgo:
+    - Bajo: LED verde, buzzer apagado.
+    - Moderado: LED azul, buzzer apagado.
+    - Alto: LED rojo, buzzer encendido.
+
+- **Rol en el Flujo:**  
+  Finaliza el flujo de respuesta local, proporcionando alertas inmediatas basadas en el riesgo calculado.
+
+**Flujo:**  
+- Esperar `RISK_SIGNAL` → Configurar LEDs y buzzer → Repetir.
+
+---
+
+**5. Web Tasks: Interacción Remota**
+
+- **Bucle Continuo:**  
+  - Escucha solicitudes HTTP.
+  - Procesa rutas como:
+    - `GET /values/now`: Usa `SENSOR_VALS_SIGNAL` y `RISK_SIGNAL` para datos en tiempo real.
+    - `GET /values/history`: Bloquea `VALUE_HISTORY` para enviar el historial.
+    - `POST /config`: Bloquea `CONFIG` para actualizar la configuración.
+
+- **Rol en el Flujo:**  
+  Extiende el flujo del programa al ámbito remoto, permitiendo monitoreo y control desde un cliente web.
+
+**Flujo:**  
+- Esperar solicitud HTTP → Procesar solicitud (usar señales/mutexes) → Enviar respuesta → Repetir.
+
+---
+
+#### Relación con el Diagrama de Flujo
+
+El "Desarrollo Teórico Modular" está íntimamente ligado al diagrama de flujo UML, que visualiza cómo:
+- **El programa inicia** con la configuración y creación de tareas.
+- **Las tareas fluyen en paralelo**, cada una con un bucle continuo.
+- **Las señales conectan las tareas**, permitiendo que los datos fluyan de la lectura de sensores al procesamiento, las alarmas y la interfaz web.
+- **Los mutexes aseguran la integridad**, controlando el acceso a recursos compartidos en este flujo.
+
+Por ejemplo, el flujo secuencial típico sería:  
+- Sensor Reader Task genera datos → Display Task los procesa y calcula riesgo → Alarms Task activa alertas → Web Tasks responden a solicitudes remotas.
+
 
 # 2. Configuración Experimental, Resultados y Análisis
 
